@@ -18,7 +18,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test test/shim.test.js test/bundle.test.js"
   },
   "dsh": {
     "bundle": {
