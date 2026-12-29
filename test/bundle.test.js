@@ -8,7 +8,7 @@ test('manifest is a Host-only DSH bundle with required exports and files', () =>
   assert.equal(pkg.private, true)
   assert.equal(pkg.type, 'module')
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
-  assert.equal(pkg.engines.dsh, '^0.3.0-rc.5')
+  assert.equal(pkg.engines.dsh, '^0.4.0-rc.1')
   assert.deepEqual(Object.keys(pkg.exports).sort(), ['.', './icon', './locale/*.json'].sort())
   for (const file of ['index.js', 'src', 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'README.md']) {
     assert.ok(pkg.files.includes(file), `files should include ${file}`)

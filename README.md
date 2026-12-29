@@ -10,7 +10,7 @@
 
 ## 安装与启用
 
-安装目标：DSH `0.3.0-rc.5`（Desktop profile）+ `ds-harness-remote` `0.6.13`。
+安装目标：DSH `0.4.0-rc.1`（Desktop profile）+ `ds-harness-remote` `0.6.13`。
 
 1. 在 DSH 打开 **Plugins** → **Add plugin**，选择本仓库目录的绝对路径（本目录即 bundle 包根，含 `package.json` / `cordis.patch.yml`）。
 2. 或者调用 `plugin_manager` 的 `install_bundle`，`target` 为本目录绝对路径。该操作需要审批（或 Full access）；本包没有依赖和构建脚本，正常不会出现 `pendingBuilds`。
@@ -26,7 +26,7 @@
 
 ## 关闭与回退
 
-在 Plugins 页关掉本插件（或用 `plugin_manager` 的 `set_plugin` 设 `enabled: false`，或卸载）后，`ctx.effect` 的清理函数会还原垫片安装的成员（仅还原仍由本插件包装的成员，不覆盖后来者）。此时 `llm.supportsRequestAttachments` 回到安装前状态，remote 的 `supportsImages()` 返回 false，共享模型退回纯文本；本机图片功能不受影响。上述还原行为仅适用于插件实际安装垫片的 DSH 0.3.0-rc.5 环境；`llm.supportsRequestAttachments` 是单所有者能力声明，若后来者改动同一布尔值，卸载不保证保留后来者的设置。
+在 Plugins 页关掉本插件（或用 `plugin_manager` 的 `set_plugin` 设 `enabled: false`，或卸载）后，`ctx.effect` 的清理函数会还原垫片安装的成员（仅还原仍由本插件包装的成员，不覆盖后来者）。此时 `llm.supportsRequestAttachments` 回到安装前状态，remote 的 `supportsImages()` 返回 false，共享模型退回纯文本；本机图片功能不受影响。上述还原行为仅适用于插件实际安装垫片的 DSH 0.4.0-rc.1 环境；`llm.supportsRequestAttachments` 是单所有者能力声明，若后来者改动同一布尔值，卸载不保证保留后来者的设置。
 
 ## 图片的作用域与生命周期
 
@@ -39,7 +39,7 @@
 
 | 组件 | 版本 |
 |---|---|
-| DSH | `0.3.0-rc.5`（Desktop profile）；`package.json` 声明 `engines.dsh: ^0.3.0-rc.5` |
+| DSH | `0.4.0-rc.1`（Desktop profile）；`package.json` 声明 `engines.dsh: ^0.4.0-rc.1` |
 | ds-harness-remote | `0.6.13` |
 
 本包没有运行时依赖、没有构建步骤；需要 Node ESM 与 Cordis 插件运行时。
@@ -80,7 +80,7 @@ if ($LASTEXITCODE -ne 0) { throw "real backend check failed (exit $LASTEXITCODE)
 - 通过 `plugin_manager install_bundle` / Plugins → Add plugin 的实际安装与激活：本次交付未完成实际安装与激活验证（需要 profile 写权限/审批），未做运行时/页面检查。
 - Plugins 页展示元数据（中英文标题、描述）与图标渲染。
 - **真实跨设备借图**：本次交付没有使用第二台已配对设备，也没有自动化真实远端借图，因此未验证；安装成功不等于端到端成功。
-- 真实 DSH 0.4+ 原生能力路径（插件自动让位）：该让位逻辑是面向未来版本的防御代码；`package.json` 的 `engines.dsh` 当前只接受 `^0.3.0-rc.5`，未在 0.4 验证。
+- 真实 DSH 原生能力路径（插件自动让位）：0.4.0-rc.1 的 DSH 包中仍未提供 `llm.supportsRequestAttachments` / `llm.deriveRequestImage`，因此该让位分支尚未在真实原生环境触发，只由单元测试的模拟原生能力覆盖。
 
 ### 借用端人工验证步骤（安装并启用插件后）
 
