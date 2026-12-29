@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Model Share Images",
+    "description": "Lets models shared through ds-harness-remote accept image input on the lending side. When this plugin is enabled there, the companion shim passes image attachments to the shared model without modifying DSH core files, app.asar, or profile files."
+  }
+}

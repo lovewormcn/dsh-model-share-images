@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "共享模型图片输入",
+    "description": "让借出端通过 ds-harness-remote 共享的模型支持图片输入。启用本插件后，垫片会把图片附件传给共享模型，无需修改 DSH 核心文件、app.asar 或 profile 文件。"
+  }
+}
