@@ -31,6 +31,10 @@ test('locales provide meta title and description', () => {
 
 test('icon is a self-contained SVG', () => {
   const svg = readFileSync('icon.svg', 'utf8')
-  assert.match(svg, /<svg[\s>]/)
-  assert.doesNotMatch(svg, /https?:\/\//)
+  assert.match(svg, /^<svg[\s>]/, 'root element is svg')
+  assert.match(svg, /<svg\b[^>]*\bxmlns\s*=\s*['"]http:\/\/www\.w3\.org\/2000\/svg['"]/, 'svg declares the SVG namespace')
+  const withoutXmlns = svg.replace(/\s+xmlns\s*=\s*(['"])[^'"]*\1/, '')
+  assert.doesNotMatch(withoutXmlns, /https?:\/\//)
+  assert.doesNotMatch(svg, /<script\b|<text\b|<image\b|<use\b/i)
+  assert.doesNotMatch(svg, /\s(?:href|src)\s*=/i)
 })
