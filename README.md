@@ -63,10 +63,12 @@
 ```powershell
 node --test --test-isolation=none test/shim.test.js test/bundle.test.js
 $env:ELECTRON_RUN_AS_NODE='1'; & '<DSH 安装目录>\DeepSeek Harness.exe' scripts/cordis-integration.mjs
+$env:ELECTRON_RUN_AS_NODE='1'; & '<DSH 安装目录>\DeepSeek Harness.exe' scripts/real-backend-check.mjs
 ```
 
-- 单元与清单/资源测试：21 项通过（作用域隔离、并发流、取消/出错后不泄漏、临时目录清理、卸载还原、fail-closed、Cordis 代理拆包等）。
+- 单元与清单/资源测试：21 项通过（作用域隔离、并发流、取消/出错后不泄漏、临时目录清理、卸载还原、fail-closed、Cordis 代理拆包等）。其中 `deriveRequestImage` 用模拟的 `requestVersion` 后端验证传入字节与临时目录清理，并非真实附件编码器。
 - Cordis 集成脚本（真实 Cordis `Context`/`Service` 与模拟服务）：通过（`cordis integration ok`），验证代理下方法包装生效、ALS 跨异步迭代保持、卸载还原。
+- 真实附件后端校验脚本（真实 `LocalAttachmentStore` 编码器 + 真实 `LlmRuntime` + mock adapter，Electron 运行时）：通过（`real backend probe ok`，exit 0）。借用图 32x32 PNG 派生为 16x16 webp、68 字节；本机图片路径正常；临时目录已清理；插件 dispose 后成员恢复。该脚本需显式运行，不被 `node --test` 默认发现。
 
 未验证（交付环境缺少条件）：
 

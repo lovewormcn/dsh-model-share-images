@@ -121,9 +121,10 @@ remote ModelShareHost
 1. 单元/集成测试（Node 内置 `node:test`）：
    - 作用域内读图只走 `options.attachments`，不回退本机；无作用域时本机路径不变；
    - 两个并发流各自图片不串流，流结束/取消后作用域不可再用；
-   - `deriveRequestImage` 在真实 `LocalAttachmentStore` 编码器上返回合法字节与尺寸，临时目录被清理；
+   - `deriveRequestImage` 在模拟的 `requestVersion` 后端上返回传入字节与尺寸，临时目录被清理（真实 `LocalAttachmentStore` 编码器不在单元测试覆盖范围，见下一条）；
    - 缺少关键内部方法时安装被拒绝且没有任何能力声明；卸载后原始成员恢复。
-2. Cordis 集成测试：用真实 Cordis 上下文与模拟的请求级对象，验证服务代理下方法包装生效、ALS 跨异步迭代保持。
-3. 安装验证：通过 `plugin_manager` 安装本地目录，确认返回 `application: applied`、插件行激活、展示元数据可读。
-4. 真实链路验证：借出端启动后，用借用端（或在无法进行跨设备验证时，至少通过模拟 `ModelShareHost` 请求形状的集成测试）发起包含图片的请求，确认共享目录出现 image 模态、Provider 收到图片并能在流结束后清理。若缺少第二台设备或无法自动化真实远端借用，将如实说明未验证项，不把安装成功当成端到端成功。
-5. DSH 升级复核：记录版本与内部结构假设；升级后若结构变化，插件应自动不声明能力并要求重新核对。
+2. 真实附件后端校验（`scripts/real-backend-check.mjs`）：在 Electron 运行时加载真实 `LocalAttachmentStore` 编码器与真实 `LlmRuntime`，用 mock `LlmAdapter` 与模拟的请求级对象验证借用图派生（32x32 PNG 派生为 16x16 webp、68 字节）、本机图片路径不变、临时目录清理、插件 dispose 后成员恢复；成功输出 `real backend probe ok`。该脚本需显式运行，不被 `node --test` 默认发现。
+3. Cordis 集成测试：用真实 Cordis 上下文与模拟的请求级对象，验证服务代理下方法包装生效、ALS 跨异步迭代保持。
+4. 安装验证：通过 `plugin_manager` 安装本地目录，确认返回 `application: applied`、插件行激活、展示元数据可读。
+5. 真实链路验证：借出端启动后，用借用端（或在无法进行跨设备验证时，至少通过模拟 `ModelShareHost` 请求形状的集成测试）发起包含图片的请求，确认共享目录出现 image 模态、Provider 收到图片并能在流结束后清理。若缺少第二台设备或无法自动化真实远端借用，将如实说明未验证项，不把安装成功当成端到端成功。上述 `real-backend-check.mjs` 只验证借出端真实附件后端与 LLM 运行时路径，不等于真实跨设备借图。
+6. DSH 升级复核：记录版本与内部结构假设；升级后若结构变化，插件应自动不声明能力并要求重新核对。
