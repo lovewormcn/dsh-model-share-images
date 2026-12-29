@@ -73,6 +73,10 @@ async function main() {
     assert.equal([...afterTemp].filter((n) => !beforeTemp.has(n)).length, 0, 'derive temp dir leaked')
 
     const saved = await root.get('attachments').saveImage({ data, mediaType: 'image/png' })
+    const hostPath = root.get('attachments').imageHostPath(saved)
+    assert.equal(typeof hostPath, 'string', 'unscoped imageHostPath must return a path string')
+    assert.ok(hostPath.length > 0, 'unscoped imageHostPath must be non-empty')
+    console.log('local host path', { pathLength: hostPath.length })
     adapter.captured = undefined
     for await (const _chunk of root.get('llm').stream({ provider: 'probe', model: 'probe-model', messages: [{ role: 'user', content: [{ type: 'image', attachment: saved }] }] })) {}
     assert.ok(adapter.captured, 'local capture missing')

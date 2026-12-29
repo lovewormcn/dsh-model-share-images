@@ -38,10 +38,14 @@ export function unwrapService(service) {
   return service?.[ORIGINAL] ?? service
 }
 
+function withScope(scope, callback) {
+  return scope === undefined ? requestScope.exit(callback) : requestScope.run(scope, callback)
+}
+
 function wrapIterator(iterator, scope) {
   const wrapped = {
     next(...args) {
-      return requestScope.run(scope, () => iterator.next(...args))
+      return withScope(scope, () => iterator.next(...args))
     },
     [Symbol.asyncIterator]() {
       return this
@@ -50,7 +54,7 @@ function wrapIterator(iterator, scope) {
 
   for (const method of ['return', 'throw']) {
     if (typeof iterator?.[method] === 'function') {
-      wrapped[method] = (...args) => requestScope.run(scope, () => iterator[method](...args))
+      wrapped[method] = (...args) => withScope(scope, () => iterator[method](...args))
     }
   }
 
@@ -77,12 +81,12 @@ export function installImageShim({ llm: llmService, attachments: attachmentsServ
 
   const requestVersion = findPrototypeMethod(attachments, 'requestVersion')
   if (typeof requestVersion !== 'function') return fail('missing-request-version')
-  if (!('requestImageResizePolicy' in attachments)) return fail('missing-request-image-resize-policy')
+  const resizePolicy = attachments.requestImageResizePolicy
+  if (resizePolicy === null || typeof resizePolicy !== 'object') return fail('missing-request-image-resize-policy')
 
   const compression = typeof attachments.compression?.run === 'function'
     ? attachments.compression
     : { run: (fn) => fn() }
-  const resizePolicy = attachments.requestImageResizePolicy
 
   const previousStream = llm.stream
   const hadOwnStream = hasOwn(llm, 'stream')
@@ -98,14 +102,11 @@ export function installImageShim({ llm: llmService, attachments: attachmentsServ
 
   const wrappedStream = function (...args) {
     const scope = args[0]?.attachments
-    if (typeof scope?.readImageRequest !== 'function') {
-      return previousStream.apply(this, args)
-    }
-    const iterator = requestScope.run(scope, () => {
+    const activeScope = typeof scope?.readImageRequest === 'function' ? scope : undefined
+    return withScope(activeScope, () => {
       const iterable = previousStream.apply(this, args)
-      return iterable[Symbol.asyncIterator]()
+      return wrapIterator(iterable[Symbol.asyncIterator](), activeScope)
     })
-    return wrapIterator(iterator, scope)
   }
 
   const wrappedReadImageRequest = function (ref, target, signal) {
@@ -124,8 +125,9 @@ export function installImageShim({ llm: llmService, attachments: attachmentsServ
 
   const wrappedDeriveRequestImage = async ({ ref, data }, target, signal) => {
     const tempDir = await mkdtemp(join(tmpdir(), TEMP_PREFIX))
+    let view
     try {
-      const view = {
+      view = {
         cacheRoot: tempDir,
         requestImageResizePolicy: resizePolicy,
         requestInflight: new Map(),
@@ -136,6 +138,19 @@ export function installImageShim({ llm: llmService, attachments: attachmentsServ
       }
       return await requestVersion.call(view, ref, target, { ref, data }, signal)
     } finally {
+      try {
+        const inflight = view?.requestInflight
+        if (inflight && typeof inflight.values === 'function') {
+          const pending = []
+          for (const operation of inflight.values()) {
+            const promise = operation?.promise
+            if (promise && typeof promise.then === 'function') pending.push(Promise.resolve(promise))
+          }
+          if (pending.length > 0) await Promise.allSettled(pending)
+        }
+      } catch (error) {
+        warn(logger, '[dsh-model-share-images] failed to settle in-flight request image operations', error)
+      }
       try {
         await rm(tempDir, { recursive: true, force: true })
       } catch (error) {

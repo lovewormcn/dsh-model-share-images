@@ -1,6 +1,6 @@
 import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { installImageShim, unwrapService } from '../src/shim.js'
@@ -161,6 +161,25 @@ test('stream accepts an iterable that only implements Symbol.asyncIterator', asy
   assert.equal(await collectMarker(iterableLlm.stream({ attachments: scope })), 'borrowed')
   assert.equal(await collectMarker(iterableLlm.stream({})), 'local')
 })
+test('a nested unscoped stream stays local while an outer scoped stream is active', async () => {
+  const nestedLlm = {
+    async *stream(options = {}) {
+      if (options.nested) {
+        let marker
+        for await (const chunk of this.stream({})) {
+          if (chunk && 'marker' in chunk) marker = chunk.marker
+        }
+        yield { marker }
+        return
+      }
+      const image = await attachments.readImageRequest(ref, target)
+      yield { marker: image.marker }
+    },
+  }
+  installImageShim({ llm: nestedLlm, attachments })
+  const scope = { readImageRequest: async () => ({ marker: 'borrowed' }), imageHostPath: () => undefined }
+  assert.equal(await collectMarker(nestedLlm.stream({ attachments: scope, nested: true })), 'local')
+})
 test('deriveRequestImage uses supplied bytes and removes its temporary cache', async () => {
   const shim = installImageShim({ llm, attachments })
   const result = await llm.deriveRequestImage({ ref, data }, target)
@@ -174,6 +193,58 @@ test('derive failure also removes its temporary cache', async () => {
   await assert.rejects(llm.deriveRequestImage({ ref, data }, target), /ENCODE_FAILED/)
   assert.ok(lastFailingCacheRoot)
   assert.equal(existsSync(lastFailingCacheRoot), false)
+})
+test('derive abort waits for in-flight cache writes before removing its temporary cache', async () => {
+  let resolveStarted
+  const started = new Promise((resolve) => { resolveStarted = resolve })
+  let lateWriteFinished = false
+  let raceCacheRoot
+  class RacingAttachments {
+    constructor() {
+      this.requestImageResizePolicy = { maxBytes: 100, targetBytes: 100 }
+    }
+
+    readImageRequest() {
+      return { marker: 'local' }
+    }
+
+    imageHostPath() {
+      return 'local-image-path'
+    }
+
+    requestVersion(requestRef, requestTarget, stored, signal) {
+      raceCacheRoot = this.cacheRoot
+      const write = (async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        mkdirSync(this.cacheRoot, { recursive: true })
+        writeFileSync(join(this.cacheRoot, 'late.bin'), stored.data)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        lateWriteFinished = true
+      })()
+      const operation = { promise: write }
+      this.requestInflight.set('race-variant', operation)
+      write.finally(() => {
+        if (this.requestInflight.get('race-variant') === operation) this.requestInflight.delete('race-variant')
+      }).catch(() => {})
+      resolveStarted()
+      return new Promise((resolve, reject) => {
+        const onAbort = () => reject(signal.reason instanceof Error ? signal.reason : new Error('ABORTED'))
+        if (signal?.aborted) onAbort()
+        else signal?.addEventListener('abort', onAbort, { once: true })
+      })
+    }
+  }
+  const racingAttachments = new RacingAttachments()
+  const racingLlm = makeLlm(racingAttachments)
+  installImageShim({ llm: racingLlm, attachments: racingAttachments })
+  const controller = new AbortController()
+  const deriving = racingLlm.deriveRequestImage({ ref, data }, target, controller.signal)
+  await started
+  controller.abort(new Error('ABORTED'))
+  await assert.rejects(deriving, /ABORTED/)
+  assert.equal(lateWriteFinished, true, 'derive must settle in-flight writes before cleanup')
+  assert.ok(raceCacheRoot)
+  assert.equal(existsSync(raceCacheRoot), false)
 })
 test('dispose restores every original member', async () => {
   const shim = installImageShim({ llm, attachments })
@@ -190,6 +261,17 @@ test('install fails closed when the attachment backend cannot derive request ima
   const shim = installImageShim({ llm, attachments: withoutEncoder })
   assert.equal(shim.enabled, false)
   assert.equal('supportsRequestAttachments' in llm, false)
+})
+test('install fails closed when requestImageResizePolicy has no value', () => {
+  for (const value of [undefined, null]) {
+    const candidateAttachments = makeAttachments()
+    candidateAttachments.requestImageResizePolicy = value
+    const candidateLlm = makeLlm(candidateAttachments)
+    const shim = installImageShim({ llm: candidateLlm, attachments: candidateAttachments })
+    assert.equal(shim.enabled, false)
+    assert.equal('supportsRequestAttachments' in candidateLlm, false)
+    assert.equal('deriveRequestImage' in candidateLlm, false)
+  }
 })
 test('install does nothing when native request attachments are already present', () => {
   const derive = () => {}

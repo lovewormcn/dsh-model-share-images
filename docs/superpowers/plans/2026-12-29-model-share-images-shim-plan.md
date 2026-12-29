@@ -38,7 +38,7 @@
 - `src/shim.js`：全部可测试的垫片逻辑：自检、能力补齐、作用域绑定、附件方法包装、派生编码、恢复。
 - `test/shim.test.js`：垫片单元测试（Node `node:test`）。
 - `test/bundle.test.js`：包清单与展示资源测试（Node `node:test`）。
-- `test/cordis.integration.mjs`：真实 Cordis 上下文下的集成脚本（需要 DSH 安装中的 Cordis，可由 Electron 运行时执行）。
+- `scripts/cordis-integration.mjs`：真实 Cordis 上下文下的集成脚本（需要 DSH 安装中的 Cordis，可由 Electron 运行时执行）。
 - `locale/en.json`、`locale/zh.json`：展示标题、说明。
 - `icon.svg`：原创建包图标。
 - `README.md`：安装、启用、限制、验证与 DSH 升级复核说明。
@@ -254,12 +254,12 @@ git commit -m "feat: add request-scoped image shim"
 
 **文件：**
 - 修改：`index.js`
-- 创建：`test/cordis.integration.mjs`
+- 创建：`scripts/cordis-integration.mjs`
 - 可选创建：`scripts/run-cordis-integration.ps1`（仅当直接执行命令不便时）
 
 - [ ] **步骤 1：编写失败的 Cordis 集成脚本**
 
-`test/cordis.integration.mjs` 用真实 Cordis（从安装目录 `node_modules/@deepseek-ai/cordis/lib/index.js` 导入，路径通过环境变量 `DSH_CORDIS_ENTRY` 传入，默认可用本机 `E:/DeepSeekHarness/resources/app.asar/dsh/node_modules/@deepseek-ai/cordis/lib/index.js`）执行：
+`scripts/cordis-integration.mjs` 用真实 Cordis（从安装目录 `node_modules/@deepseek-ai/cordis/lib/index.js` 导入，路径通过环境变量 `DSH_CORDIS_ENTRY` 传入，默认可用本机 `E:/DeepSeekHarness/resources/app.asar/dsh/node_modules/@deepseek-ai/cordis/lib/index.js`）执行：
 
 ```js
 import { Context, Service } from cordisUrl
@@ -282,7 +282,7 @@ console.log('cordis integration ok')
 
 - [ ] **步骤 2：运行脚本验证失败**
 
-运行（Electron 运行时）：`$env:ELECTRON_RUN_AS_NODE='1'; & $env:DSH_NODE_EXECUTABLE test/cordis.integration.mjs`
+运行（Electron 运行时）：`$env:ELECTRON_RUN_AS_NODE='1'; & $env:DSH_NODE_EXECUTABLE scripts/cordis-integration.mjs`
 预期：FAIL，因为当前 `index.js` 的 `apply` 还没有安装垫片，`supportsRequestAttachments` 不为 true。
 
 - [ ] **步骤 3：实现 `index.js` 的 apply**
@@ -307,13 +307,13 @@ export function apply(ctx) {
 
 - [ ] **步骤 4：重新运行单元测试与 Cordis 集成脚本验证通过**
 
-运行：`node --test test/`（若集成脚本不被 Node 测试运行器自动执行，则分别运行 `node --test test/shim.test.js test/bundle.test.js`）与 Electron 的 `test/cordis.integration.mjs`。
+运行：`node --test test/`（若集成脚本不被 Node 测试运行器自动执行，则分别运行 `node --test test/shim.test.js test/bundle.test.js`）与 Electron 的 `scripts/cordis-integration.mjs`。
 预期：全部 PASS，集成脚本输出 `cordis integration ok`。
 
 - [ ] **步骤 5：Commit**
 
 ```bash
-git add index.js test/cordis.integration.mjs
+git add index.js scripts/cordis-integration.mjs
 git commit -m "feat: register companion shim with Cordis lifecycle"
 ```
 

@@ -21,18 +21,18 @@
 ## 启用后如何观察
 
 - **Plugins 页**：出现插件行「共享模型图片输入」（英文 locale：Model Share Images），带本包 `icon.svg` 图标；详情页为本文 README。
-- **模型目录**：在借出端 `ds-harness-remote` 开启模型共享后，共享模型目录应出现 `image` 模态；借用端配对后的模型列表应能看到该能力并可发送图片。
+- **模型目录**：在借出端 `ds-harness-remote` 开启模型共享后，自身元数据已声明 `image` 的共享模型可在目录中出现 `image` 模态；借用端配对后的模型列表应能看到该能力并可发送图片。插件只补齐请求级图片通道，不提升纯文本模型的视觉能力，未声明 `image` 的模型不会因插件出现图片能力。
 - **日志**：垫片成功安装时不额外打印成功日志；结构自检不通过时会记录 `dsh-model-share-images` 警告/原因（见下）。若 DSH 已原生提供请求级图片附件能力，插件会主动让位（`native-support`），不覆盖原生实现。
 
 ## 关闭与回退
 
-在 Plugins 页关掉本插件（或用 `plugin_manager` 的 `set_plugin` 设 `enabled: false`，或卸载）后，`ctx.effect` 的清理函数会还原垫片安装的成员（仅还原仍由本插件包装的成员，不覆盖后来者）。此时 `llm.supportsRequestAttachments` 回到安装前状态，remote 的 `supportsImages()` 返回 false，共享模型退回纯文本；本机图片功能不受影响。
+在 Plugins 页关掉本插件（或用 `plugin_manager` 的 `set_plugin` 设 `enabled: false`，或卸载）后，`ctx.effect` 的清理函数会还原垫片安装的成员（仅还原仍由本插件包装的成员，不覆盖后来者）。此时 `llm.supportsRequestAttachments` 回到安装前状态，remote 的 `supportsImages()` 返回 false，共享模型退回纯文本；本机图片功能不受影响。上述还原行为仅适用于插件实际安装垫片的 DSH 0.3.0-rc.5 环境；`llm.supportsRequestAttachments` 是单所有者能力声明，若后来者改动同一布尔值，卸载不保证保留后来者的设置。
 
 ## 图片的作用域与生命周期
 
 - 借用图片字节只由 remote 在内存中按流暂存；垫片只在对应 `llm.stream` 的异步迭代作用域内读取它，不跨流、不跨并发请求共享。
 - 流正常结束、取消或出错后，作用域随迭代器生命周期消失，remote 释放该流暂存的图片内存。
-- `deriveRequestImage` 编码借用图片时仅使用操作系统临时目录下的 `dsh-model-share-images-*` 目录，返回前在 `finally` 中删除；不写入本机附件库或持久缓存。作用域内 `imageHostPath` 返回 `undefined`，借用图片不会获得本机路径。
+- `deriveRequestImage` 编码借用图片时仅使用操作系统临时目录下的 `dsh-model-share-images-*` 目录；正常结束或异常失败时都会尝试删除，清理失败会在日志中记录警告。不写入本机附件库或持久缓存。作用域内 `imageHostPath` 返回 `undefined`，借用图片不会获得本机路径。
 - 本机调用（无 `options.attachments`）不走垫片导流，行为不变。
 
 ## 兼容版本
@@ -62,20 +62,25 @@
 
 ```powershell
 node --test --test-isolation=none test/shim.test.js test/bundle.test.js
-$env:ELECTRON_RUN_AS_NODE='1'; & '<DSH 安装目录>\DeepSeek Harness.exe' scripts/cordis-integration.mjs
-$env:ELECTRON_RUN_AS_NODE='1'; & '<DSH 安装目录>\DeepSeek Harness.exe' scripts/real-backend-check.mjs
+$env:ELECTRON_RUN_AS_NODE='1'
+& '<DSH 安装目录>\DeepSeek Harness.exe' scripts/cordis-integration.mjs
+if ($LASTEXITCODE -ne 0) { throw "cordis integration failed (exit $LASTEXITCODE)" }
+& '<DSH 安装目录>\DeepSeek Harness.exe' scripts/real-backend-check.mjs
+if ($LASTEXITCODE -ne 0) { throw "real backend check failed (exit $LASTEXITCODE)" }
 ```
 
-- 单元与清单/资源测试：21 项通过（作用域隔离、并发流、取消/出错后不泄漏、临时目录清理、卸载还原、fail-closed、Cordis 代理拆包等）。其中 `deriveRequestImage` 用模拟的 `requestVersion` 后端验证传入字节与临时目录清理，并非真实附件编码器。
-- Cordis 集成脚本（真实 Cordis `Context`/`Service` 与模拟服务）：通过（`cordis integration ok`），验证代理下方法包装生效、ALS 跨异步迭代保持、卸载还原。
-- 真实附件后端校验脚本（真实 `LocalAttachmentStore` 编码器 + 真实 `LlmRuntime` + mock adapter，Electron 运行时）：通过（`real backend probe ok`，exit 0）。借用图 32x32 PNG 派生为 16x16 webp、68 字节；本机图片路径正常；临时目录已清理；插件 dispose 后成员恢复。该脚本需显式运行，不被 `node --test` 默认发现。
+两个 Electron 脚本默认使用上述本机 Cordis 入口，可用 `$env:DSH_CORDIS_ENTRY='<Cordis lib/index.js 绝对路径>'` 覆盖；脚本失败会设置非零退出码，上面的 `if ($LASTEXITCODE -ne 0)` 在 PowerShell 中会显式报错（也可用 `Start-Process -Wait -PassThru` 检查退出码）。
+
+- 单元与清单/资源测试：24 项通过（作用域隔离与嵌套无作用域流回退、并发流、取消/出错后不泄漏、临时目录清理、派生 abort 时等待在途写入后清理、resize 策略缺失 fail-closed、卸载还原、Cordis 代理拆包等）。其中 `deriveRequestImage` 用模拟的 `requestVersion` 后端验证传入字节与临时目录清理，并非真实附件编码器。
+- Cordis 集成脚本（真实 Cordis `Context`/`Service` 与模拟服务）：通过（`cordis integration ok`），验证代理下方法包装生效、ALS 跨异步迭代保持、卸载还原；卸载后断言附件方法与 derive 包装已移除且原始引用恢复。
+- 真实附件后端校验脚本（真实 `LocalAttachmentStore` 编码器 + 真实 `LlmRuntime` + mock adapter，Electron 运行时）：通过（`real backend probe ok`，exit 0）。借用图 32x32 PNG 派生为 16x16 webp、68 字节；无作用域 `imageHostPath` 返回非空字符串路径；临时目录已清理；插件 dispose 后成员恢复。该脚本只验证借出端真实附件后端与 LLM 运行时路径，不等于真实跨设备借图；脚本需显式运行，不被 `node --test` 默认发现。
 
 未验证（交付环境缺少条件）：
 
-- 通过 `plugin_manager install_bundle` / Plugins → Add plugin 的实际安装与激活；交付沙箱的安装审批被拒绝，profile 未写入本插件，未做运行时/页面检查。
+- 通过 `plugin_manager install_bundle` / Plugins → Add plugin 的实际安装与激活：本次交付未完成实际安装与激活验证（需要 profile 写权限/审批），未做运行时/页面检查。
 - Plugins 页展示元数据（中英文标题、描述）与图标渲染。
 - **真实跨设备借图**：本次交付没有使用第二台已配对设备，也没有自动化真实远端借图，因此未验证；安装成功不等于端到端成功。
-- 真实 DSH 0.4+ 原生能力路径（插件自动让位）未在对应版本上验证。
+- 真实 DSH 0.4+ 原生能力路径（插件自动让位）：该让位逻辑是面向未来版本的防御代码；`package.json` 的 `engines.dsh` 当前只接受 `^0.3.0-rc.5`，未在 0.4 验证。
 
 ### 借用端人工验证步骤（安装并启用插件后）
 

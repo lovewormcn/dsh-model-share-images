@@ -85,19 +85,19 @@ remote ModelShareHost
 
 1. `apply` 通过 `ctx.get('llm')` 与 `ctx.get('attachments')` 取得服务，并用 `Symbol.for('cordis.original')` 拆出原始实例（Cordis 代理会按需重新包装方法）。
 2. 在 `ctx.effect()` 内安装垫片，返回清理函数；卸载时按“仍是我安装的版本才恢复”的原则还原，避免覆盖之后安装的其他垫片。
-3. 安装前做结构自检：`llm.stream`、`attachments.readImageRequest`、附件后端原型上的 `requestVersion` 与 `requestImageResizePolicy`。缺少任一关键项时只记录警告并保持未安装状态：不声明图片能力，remote 自动退回文本。压缩器（`compression.run`）不是必需项，缺失时退回内联执行。
+3. 安装前做结构自检：`llm.stream`、`attachments.readImageRequest`、`attachments.imageHostPath`、附件后端原型上的 `requestVersion` 与非空的 `requestImageResizePolicy`（对象）。缺少任一关键项时只记录警告并保持未安装状态：不声明图片能力，remote 自动退回文本。压缩器（`compression.run`）不是必需项，缺失时退回内联执行。
 4. 若运行环境已原生具备 `llm.supportsRequestAttachments === true` 与 `llm.deriveRequestImage`，则不覆盖原生实现，保持观察（插件对 0.3.x 生效，0.4+ 预期由 DSH 自己提供）。
 
 ### 能力补齐与图片派生
 
 - 在原始 llm 实例上补 `supportsRequestAttachments = true`，并补 `deriveRequestImage({ref, data}, target, signal)`。
-- `deriveRequestImage` 不自己实现图像编码算法：临时构造一个只用于本次派生的附件后端视图（同一 `requestImageResizePolicy`；存在 `compression.run` 时复用压缩器，否则内联执行；`cacheRoot` 指向 `mkdtemp` 出的系统临时目录，`requestInflight` 用新的 Map，`readImage` 不可用），调用原始原型上的 `requestVersion(ref, target, {ref, data}, signal)`，在 `finally` 中删除临时目录。
+- `deriveRequestImage` 不自己实现图像编码算法：临时构造一个只用于本次派生的附件后端视图（同一 `requestImageResizePolicy`；存在 `compression.run` 时复用压缩器，否则内联执行；`cacheRoot` 指向 `mkdtemp` 出的系统临时目录，`requestInflight` 用新的 Map，`readImage` 不可用），调用原始原型上的 `requestVersion(ref, target, {ref, data}, signal)`；清理前先等待 `view.requestInflight` 中仍在途的操作 settle，再删除临时目录。
 - 这样得到的 `RequestImageAttachment` 与本地附件服务生成的结构、尺寸、字节上限策略一致；借用图片的原始字节只在 remote 的请求内存中，派生编码只短暂落在进程独占的临时目录并在返回前删除。
 - 若无法调用 `requestVersion`，安装阶段就判为不支持，避免出现“声明了能力但派生永远失败”。
 
 ### 请求作用域隔离
 
-- 包装原始 `llm.stream`：仅当 `options.attachments` 存在且带有可调用的 `readImageRequest` 时，在该调用的整个异步迭代生命周期内建立 `AsyncLocalStorage` 作用域；没有该字段时原样调用。
+- 包装原始 `llm.stream`：仅当 `options.attachments` 存在且带有可调用的 `readImageRequest` 时，在该调用的整个异步迭代生命周期内建立 `AsyncLocalStorage` 作用域；没有该字段时在无请求作用域（退出 ALS）下调用，避免外层借出流作用域内的嵌套调用继承作用域，作用域内嵌套流始终走本机路径。
 - 包装原始附件服务的 `readImageRequest(ref, target, signal)` 与 `imageHostPath(ref)`：ALS 中存在作用域时完全委托给作用域对象（不做本机回退）；否则调用原方法。
 - 作用域内的 `readImageRequest` 由 remote 实现，未知 ref 会抛 `ATTACHMENT_NOT_FOUND`；作用域内 `imageHostPath` 返回 `undefined`，借用图片不会获得本机路径。
 - 包装后的流迭代器把 `next/return/throw` 都放在同一个 ALS 作用域内执行；作用域在流结束、取消或异常时随迭代器生命周期消失，不发全局登记表，不跨并发流共享。
@@ -107,7 +107,7 @@ remote ModelShareHost
 
 - 结构自检失败：`ctx.logger.warn` 记录缺少的具体成员和原因；不声明能力。
 - 作用域内读图失败：由 remote 请求级对象抛出的 AttachmentError/Llm 失败沿现有流协议终止该次调用，不吞错、不污染本机附件服务。
-- 每流不缓存派生结果到持久层；派生临时目录即使异常也在 `finally` 清理。
+- 每流不缓存派生结果到持久层；派生临时目录在成功、失败或取消时都先等待在途写入 settle 再清理，清理失败记录警告。
 - 不新增 UI；结构自检失败或主动让位时会记录原因，成功安装与卸载本身不输出日志。
 
 ## 留给建造者的决定
@@ -119,12 +119,12 @@ remote ModelShareHost
 ## 验证计划
 
 1. 单元/集成测试（Node 内置 `node:test`）：
-   - 作用域内读图只走 `options.attachments`，不回退本机；无作用域时本机路径不变；
+   - 作用域内读图只走 `options.attachments`，不回退本机；无作用域（包括借出流内嵌套的无附件流）时本机路径不变；
    - 两个并发流各自图片不串流，流结束/取消后作用域不可再用；
-   - `deriveRequestImage` 在模拟的 `requestVersion` 后端上返回传入字节与尺寸，临时目录被清理（真实 `LocalAttachmentStore` 编码器不在单元测试覆盖范围，见下一条）；
+   - `deriveRequestImage` 在模拟的 `requestVersion` 后端上返回传入字节与尺寸，临时目录在成功、失败与中途 abort（等待在途写入 settle 后）均被清理（真实 `LocalAttachmentStore` 编码器不在单元测试覆盖范围，见下一条）；
    - 缺少关键内部方法时安装被拒绝且没有任何能力声明；卸载后原始成员恢复。
-2. 真实附件后端校验（`scripts/real-backend-check.mjs`）：在 Electron 运行时加载真实 `LocalAttachmentStore` 编码器与真实 `LlmRuntime`，用 mock `LlmAdapter` 与模拟的请求级对象验证借用图派生（32x32 PNG 派生为 16x16 webp、68 字节）、本机图片路径不变、临时目录清理、插件 dispose 后成员恢复；成功输出 `real backend probe ok`。该脚本需显式运行，不被 `node --test` 默认发现。
-3. Cordis 集成测试：用真实 Cordis 上下文与模拟的请求级对象，验证服务代理下方法包装生效、ALS 跨异步迭代保持。
+2. 真实附件后端校验（`scripts/real-backend-check.mjs`）：在 Electron 运行时加载真实 `LocalAttachmentStore` 编码器与真实 `LlmRuntime`，用 mock `LlmAdapter` 与模拟的请求级对象验证借用图派生（32x32 PNG 派生为 16x16 webp、68 字节）、无作用域 `imageHostPath` 返回非空字符串路径、临时目录清理、插件 dispose 后成员恢复；成功输出 `real backend probe ok`。该脚本只覆盖真实附件后端与 LLM 运行时路径，不等于真实跨设备借图；需显式运行，不被 `node --test` 默认发现。
+3. Cordis 集成测试（`scripts/cordis-integration.mjs`）：用真实 Cordis 上下文与模拟的请求级对象，验证服务代理下方法包装生效、ALS 跨异步迭代保持、卸载后附件方法与 derive 包装恢复为原始成员。
 4. 安装验证：通过 `plugin_manager` 安装本地目录，确认返回 `application: applied`、插件行激活、展示元数据可读。
 5. 真实链路验证：借出端启动后，用借用端（或在无法进行跨设备验证时，至少通过模拟 `ModelShareHost` 请求形状的集成测试）发起包含图片的请求，确认共享目录出现 image 模态、Provider 收到图片并能在流结束后清理。若缺少第二台设备或无法自动化真实远端借用，将如实说明未验证项，不把安装成功当成端到端成功。上述 `real-backend-check.mjs` 只验证借出端真实附件后端与 LLM 运行时路径，不等于真实跨设备借图。
 6. DSH 升级复核：记录版本与内部结构假设；升级后若结构变化，插件应自动不声明能力并要求重新核对。
