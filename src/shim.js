@@ -101,7 +101,10 @@ export function installImageShim({ llm: llmService, attachments: attachmentsServ
     if (typeof scope?.readImageRequest !== 'function') {
       return previousStream.apply(this, args)
     }
-    const iterator = requestScope.run(scope, () => previousStream.apply(this, args))
+    const iterator = requestScope.run(scope, () => {
+      const iterable = previousStream.apply(this, args)
+      return iterable[Symbol.asyncIterator]()
+    })
     return wrapIterator(iterator, scope)
   }
 

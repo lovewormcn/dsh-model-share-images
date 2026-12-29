@@ -146,6 +146,21 @@ test('scope does not leak after success, cancel or error', async () => {
   await assert.rejects(collectMarker(llm.stream({ attachments: failingScope })))
   assert.equal(await collectMarker(llm.stream({})), 'local')
 })
+test('stream accepts an iterable that only implements Symbol.asyncIterator', async () => {
+  const iterableLlm = {
+    stream() {
+      const source = (async function* () {
+        const image = await attachments.readImageRequest(ref, target)
+        yield { marker: image.marker }
+      })()
+      return { [Symbol.asyncIterator]: () => source }
+    },
+  }
+  installImageShim({ llm: iterableLlm, attachments })
+  const scope = { readImageRequest: async () => ({ marker: 'borrowed' }), imageHostPath: () => undefined }
+  assert.equal(await collectMarker(iterableLlm.stream({ attachments: scope })), 'borrowed')
+  assert.equal(await collectMarker(iterableLlm.stream({})), 'local')
+})
 test('deriveRequestImage uses supplied bytes and removes its temporary cache', async () => {
   const shim = installImageShim({ llm, attachments })
   const result = await llm.deriveRequestImage({ ref, data }, target)
