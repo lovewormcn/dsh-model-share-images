@@ -1,7 +1,7 @@
 # 模型共享图片输入伴随插件设计
 
 - 日期：2026-12-29
-- 状态：待批准
+- 状态：已实现；安装激活与真实跨设备借图待在交付环境验证
 - 适用运行环境：DSH 0.3.0-rc.5（Desktop profile）与 ds-harness-remote 0.6.13
 
 ## 意图与背景
@@ -85,13 +85,13 @@ remote ModelShareHost
 
 1. `apply` 通过 `ctx.get('llm')` 与 `ctx.get('attachments')` 取得服务，并用 `Symbol.for('cordis.original')` 拆出原始实例（Cordis 代理会按需重新包装方法）。
 2. 在 `ctx.effect()` 内安装垫片，返回清理函数；卸载时按“仍是我安装的版本才恢复”的原则还原，避免覆盖之后安装的其他垫片。
-3. 安装前做结构自检：`llm.stream`、`attachments.readImageRequest`、附件后端原型上的 `requestVersion`、`requestImageResizePolicy` 与压缩器。缺少任一关键项时只记录警告并保持未安装状态：不声明图片能力，remote 自动退回文本。
+3. 安装前做结构自检：`llm.stream`、`attachments.readImageRequest`、附件后端原型上的 `requestVersion` 与 `requestImageResizePolicy`。缺少任一关键项时只记录警告并保持未安装状态：不声明图片能力，remote 自动退回文本。压缩器（`compression.run`）不是必需项，缺失时退回内联执行。
 4. 若运行环境已原生具备 `llm.supportsRequestAttachments === true` 与 `llm.deriveRequestImage`，则不覆盖原生实现，保持观察（插件对 0.3.x 生效，0.4+ 预期由 DSH 自己提供）。
 
 ### 能力补齐与图片派生
 
 - 在原始 llm 实例上补 `supportsRequestAttachments = true`，并补 `deriveRequestImage({ref, data}, target, signal)`。
-- `deriveRequestImage` 不自己实现图像编码算法：临时构造一个只用于本次派生的附件后端视图（同一 `requestImageResizePolicy` 与压缩器，`cacheRoot` 指向 `mkdtemp` 出的系统临时目录，`requestInflight` 用新的 Map，`readImage` 不可用），调用原始原型上的 `requestVersion(ref, target, {ref, data}, signal)`，在 `finally` 中删除临时目录。
+- `deriveRequestImage` 不自己实现图像编码算法：临时构造一个只用于本次派生的附件后端视图（同一 `requestImageResizePolicy`；存在 `compression.run` 时复用压缩器，否则内联执行；`cacheRoot` 指向 `mkdtemp` 出的系统临时目录，`requestInflight` 用新的 Map，`readImage` 不可用），调用原始原型上的 `requestVersion(ref, target, {ref, data}, signal)`，在 `finally` 中删除临时目录。
 - 这样得到的 `RequestImageAttachment` 与本地附件服务生成的结构、尺寸、字节上限策略一致；借用图片的原始字节只在 remote 的请求内存中，派生编码只短暂落在进程独占的临时目录并在返回前删除。
 - 若无法调用 `requestVersion`，安装阶段就判为不支持，避免出现“声明了能力但派生永远失败”。
 
@@ -108,7 +108,7 @@ remote ModelShareHost
 - 结构自检失败：`ctx.logger.warn` 记录缺少的具体成员和原因；不声明能力。
 - 作用域内读图失败：由 remote 请求级对象抛出的 AttachmentError/Llm 失败沿现有流协议终止该次调用，不吞错、不污染本机附件服务。
 - 每流不缓存派生结果到持久层；派生临时目录即使异常也在 `finally` 清理。
-- 不新增 UI；可在日志中查看安装/跳过/卸载信息。
+- 不新增 UI；结构自检失败或主动让位时会记录原因，成功安装与卸载本身不输出日志。
 
 ## 留给建造者的决定
 
