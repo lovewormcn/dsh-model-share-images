@@ -10,7 +10,7 @@
 
 ## 安装与启用
 
-安装目标：DSH `0.4.0-rc.1`（Desktop profile）+ `ds-harness-remote` `0.6.13`。
+安装目标：DSH `0.4.0-rc.1` / `0.4.0-rc.2`（Desktop profile）+ `ds-harness-remote` `0.6.13`。
 
 1. 在 DSH 打开 **Plugins** → **Add plugin**，选择本仓库目录的绝对路径（本目录即 bundle 包根，含 `package.json` / `cordis.patch.yml`）。
 2. 或者调用 `plugin_manager` 的 `install_bundle`，`target` 为本目录绝对路径。该操作需要审批（或 Full access）；本包没有依赖和构建脚本，正常不会出现 `pendingBuilds`。
@@ -39,7 +39,7 @@
 
 | 组件 | 版本 |
 |---|---|
-| DSH | `0.4.0-rc.1`（Desktop profile）；`package.json` 声明 `engines.dsh: ^0.4.0-rc.1` |
+| DSH | `0.4.0-rc.1`、`0.4.0-rc.2`（Desktop profile）；`package.json` 声明 `engines.dsh: ^0.4.0-rc.1`（该范围同时覆盖 0.4.x 预发布，包含 rc.2） |
 | ds-harness-remote | `0.6.13` |
 
 本包没有运行时依赖、没有构建步骤；需要 Node ESM 与 Cordis 插件运行时。
