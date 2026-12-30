@@ -4,6 +4,14 @@
   "private": true,
   "type": "module",
   "description": "Companion plugin that adds image input support to models shared on the lending side.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lovewormcn/dsh-model-share-images.git"
+  },
+  "homepage": "https://github.com/lovewormcn/dsh-model-share-images#readme",
+  "bugs": {
+    "url": "https://github.com/lovewormcn/dsh-model-share-images/issues"
+  },
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",

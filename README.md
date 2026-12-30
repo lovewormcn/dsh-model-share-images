@@ -12,6 +12,14 @@
 
 安装目标：DSH `0.4.0-rc.1` / `0.4.0-rc.2`（Desktop profile）+ `ds-harness-remote` `0.6.13`。
 
+本仓库公开在 GitHub：<https://github.com/lovewormcn/dsh-model-share-images>。先获取插件（二选一）：
+
+```powershell
+git clone https://github.com/lovewormcn/dsh-model-share-images.git
+```
+
+或者从仓库页面下载 ZIP 并解压。后续步骤中的“本目录”即包含 `package.json` 与 `cordis.patch.yml` 的包根目录。
+
 1. 在 DSH 打开 **Plugins** → **Add plugin**，选择本仓库目录的绝对路径（本目录即 bundle 包根，含 `package.json` / `cordis.patch.yml`）。
 2. 或者调用 `plugin_manager` 的 `install_bundle`，`target` 为本目录绝对路径。该操作需要审批（或 Full access）；本包没有依赖和构建脚本，正常不会出现 `pendingBuilds`。
 3. 安装结果里确认 `application: applied`、`warnings` 为空，并在 Plugins 页确认插件行「共享模型图片输入 / Model Share Images」已启用。若安装的是本地目录，后续文件变更后可用 `set_plugin` 对该行设 `enabled: true` 触发重组/重载。
