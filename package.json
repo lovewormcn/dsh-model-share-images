@@ -2,6 +2,7 @@
   "name": "dsh-model-share-images",
   "version": "0.1.0",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "description": "Companion plugin that adds image input support to models shared on the lending side.",
   "repository": {
@@ -23,7 +24,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "test": "node --test test/shim.test.js test/bundle.test.js"

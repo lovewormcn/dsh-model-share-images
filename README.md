@@ -96,3 +96,9 @@ if ($LASTEXITCODE -ne 0) { throw "real backend check failed (exit $LASTEXITCODE)
 2. 在另一台已配对的借用端设备上刷新模型列表，确认该共享模型带图片能力；选择它并发送一条包含图片的消息。
 3. 预期：借出端模型收到图片并正常回复；借出端 DSH 日志没有 `dsh-model-share-images` 自检警告；请求结束后本机附件库没有新增借用图片记录，且临时目录没有残留 `dsh-model-share-images-*`。
 4. 反向检查：在借出端禁用本插件，借用端模型列表不再声明图片模态，带图请求被拒绝或退回文本；纯文本请求仍正常。
+
+## 许可证
+
+本仓库采用 [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE)，协议全文见 [LICENSE](LICENSE)。
+
+它在 MIT 式宽松授权的基础上，明确将 Anthropic, PBC 及其关联方排除在授权范围之外；`MITNC-1.0` 是源代码可用（source-available）协议，不是 OSI 认可的开源许可证。商业使用、修改、分发、再许可对非 Excluded Party 仍然免费。
